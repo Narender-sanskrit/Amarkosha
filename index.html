@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="sa">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>अमरकोश — डिजिटल शब्दकोश | Saral Sanskrit</title>
+<meta name="description" content="अमरकोश (नामलिङ्गानुशासन) का डिजिटल शब्दकोश — संस्कृत शब्द, पर्यायवाची, श्लोक, हिन्दी और अंग्रेज़ी अर्थ। A digital Amarakosha dictionary from Saral Sanskrit.">
+<meta name="theme-color" content="#0d3b2e">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Devanagari:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css?v=2.0.0">
+</head>
+<body>
+<a class="skip-link" href="#results">मुख्य सामग्री पर जाएँ</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">ॐ</span>
+      <div class="brand-text">
+        <h1 class="brand-title">सरल संस्कृतम् <span class="brand-domain">saralsanskrit.in</span></h1>
+        <p class="brand-sub">अमरकोश — संस्कृत पर्यायवाची शब्दकोश</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <span class="badge badge-proto" title="यह एक कार्यशील प्रारूप है">प्रारूप · Prototype</span>
+      <a class="btn btn-ghost" href="#sources">स्रोत</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap layout">
+  <aside class="sidebar" aria-label="वर्णमाला">
+    <h2 class="sidebar-title">वर्णमाला</h2>
+    <p class="sidebar-hint">अक्षर चुनकर उससे आरम्भ होने वाले शब्द देखें।</p>
+    <div id="alphabet" class="alphabet" role="group" aria-label="संस्कृत वर्णमाला"></div>
+    <div class="sidebar-note">
+      <p><strong>क्षेत्र:</strong> <span id="scope-note">प्रथम काण्ड, स्वर्गवर्ग</span></p>
+      <p class="muted" id="scope-count">—</p>
+    </div>
+  </aside>
+
+  <section class="content">
+    <form class="searchbar" role="search" id="search-form" autocomplete="off">
+      <label class="visually-hidden" for="q">शब्द खोजें</label>
+      <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line></svg>
+      <input id="q" name="q" type="search" placeholder="संस्कृत शब्द, IAST, हिन्दी या अंग्रेज़ी अर्थ खोजें…" aria-describedby="search-hint" spellcheck="false">
+      <button type="button" class="clear-btn" id="clear-btn" aria-label="खोज साफ़ करें" hidden>×</button>
+      <span class="kbd-hint" aria-hidden="true">/</span>
+    </form>
+    <p id="search-hint" class="visually-hidden">खोज देवनागरी शब्द, रोमन लिप्यन्तरण, हिन्दी तथा अंग्रेज़ी अर्थ में होती है।</p>
+
+    <div class="toolbar">
+      <div class="filters">
+        <div class="field">
+          <label for="kanda">काण्ड</label>
+          <select id="kanda"></select>
+        </div>
+        <div class="field">
+          <label for="varga">वर्ग</label>
+          <select id="varga"></select>
+        </div>
+        <button type="button" class="btn btn-ghost" id="reset-btn">रीसेट</button>
+      </div>
+      <p class="result-count" id="count" aria-live="polite">—</p>
+    </div>
+
+    <div id="status" class="status" hidden></div>
+    <div id="results" class="results" tabindex="-1"></div>
+  </section>
+</main>
+
+<section class="sources wrap" id="sources">
+  <h2>स्रोत, सत्यापन एवं सीमाएँ</h2>
+  <div class="sources-grid">
+    <div>
+      <h3>मूल पाठ</h3>
+      <p>अमरकोश (नामलिङ्गानुशासन), अमरसिंह विरचित। पाठ <strong>Cologne Digital Sanskrit Dictionaries</strong> के <em>AMAR</em> डेटा-सेट (<code>sanskrit-lexicon/AMAR</code>) से लिया गया है, जो उन्नत डिजिटल स्रोत (University of Hyderabad, SCL) पर आधारित है। अनुज्ञप्ति: <strong>CC BY-SA 4.0</strong> (मूल डेटा GNU GPL v3.0)।</p>
+      <p class="muted">शब्द, पर्यायवाची, लिङ्ग, काण्ड, वर्ग, श्लोक एवं श्लोक-संख्या इसी स्रोत से यथावत् लिए गए हैं; उनमें कोई परिवर्तन नहीं किया गया।</p>
+    </div>
+    <div>
+      <h3>हिन्दी / अंग्रेज़ी अर्थ</h3>
+      <p>प्रत्येक प्रविष्टि के हिन्दी और अंग्रेज़ी अर्थ <strong>सम्पादकीय प्रारूप (draft)</strong> हैं — ये मूल ग्रन्थ का भाग नहीं हैं और शब्दकोश-सम्पादक द्वारा अन्तिम रूप से नहीं जाँचे गए हैं। इन्हें मूल पाठ से पृथक् रखा गया है।</p>
+      <p class="muted">किसी भी अर्थ को प्रामाणिक अन्तिम अर्थ के रूप में उद्धृत न करें; शोध हेतु मूल संस्कृत पाठ एवं श्लोक देखें।</p>
+    </div>
+    <div>
+      <h3>इस संस्करण की सीमा</h3>
+      <p>यह <strong>प्रारूप 1.5</strong> <strong>प्रथम काण्ड के सभी दस वर्ग</strong> — कुल <strong>852 प्रविष्टियाँ</strong> — समेटे है। द्वितीय और तृतीय काण्ड (लगभग 4,738 प्रविष्टियाँ) अभी सम्मिलित नहीं हैं।</p>
+      <p class="muted">पूर्ण अमरकोश होने का दावा नहीं किया जाता।</p>
+    </div>
+  </div>
+</section>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <p>© <span id="year">2026</span> सरल संस्कृतम् · saralsanskrit.in · शैक्षिक प्रयोग हेतु</p>
+    <p class="build">Build <span id="build-stamp">1.0.0 · 09-12-2026</span></p>
+  </div>
+</footer>
+
+<!--DATA-->
+<script src="assets/js/app.js?v=2.0.0"></script>
+</body>
+</html>
