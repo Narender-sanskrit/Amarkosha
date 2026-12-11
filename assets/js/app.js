@@ -180,7 +180,17 @@
     });
     el.varga.addEventListener('change', function () {
       state.varga = el.varga.value;
-      render();
+      var pick = (data.vargas || []).filter(function (v) { return v.id === state.varga; })[0];
+      if (pick && !loadedK[String(pick.k)]) {
+        showStatus('<span class="status-title">वर्ग लोड हो रहा है…</span>' + esc(pick.n));
+        loadKanda(pick.k).then(function () {
+          hideStatus();
+          buildVargaOptions();
+          render();
+        });
+      } else {
+        render();
+      }
     });
     buildVargaOptions();
   }
