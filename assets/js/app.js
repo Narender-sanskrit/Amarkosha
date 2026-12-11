@@ -132,11 +132,11 @@
     var html = VARNA.map(function (L) {
       var n = counts[L] || 0;
       return '<button type="button" data-letter="' + L + '" aria-pressed="false"' +
-        (n ? '' : ' disabled') +
-        ' title="' + esc(L) + (n ? ' — ' + n + ' शब्द' : ' — कोई प्रविष्टि नहीं') + '">' +
+        ' title="' + esc(L) + (n ? ' — ' + n + ' शब्द' : '') + '">' +
         esc(L) + '</button>';
     }).join('');
     el.alphabet.innerHTML = html;
+    syncLetters();
     el.alphabet.addEventListener('click', function (ev) {
       var b = ev.target.closest('button[data-letter]');
       if (!b || b.disabled) return;
@@ -156,8 +156,11 @@
   function buildFilters() {
     var kandas = {};
     (data.kandas || []).forEach(function (k) { kandas[k.k] = k; });
+    // counts come from the manifest, so lazy-loaded kandas still show their totals
     var kcount = {};
-    entries.forEach(function (e) { kcount[e.k] = (kcount[e.k] || 0) + 1; });
+    (data.vargas || []).forEach(function (v) {
+      kcount[v.k] = (kcount[v.k] || 0) + (v.c || 0);
+    });
     el.kanda.innerHTML = '<option value="all">सभी काण्ड</option>' +
       Object.keys(kandas).sort().map(function (k) {
         var o = kandas[k];
@@ -618,6 +621,7 @@
         addEntries(json.entries || []);
         loadedK[k] = true;
         if (data) data.entries = entries;
+        buildAlphabet();
         return true;
       })
       .catch(function () { return false; });
@@ -689,7 +693,11 @@
           .map(function (k) { return k.n; });
         el.scopeNote.textContent = knames.join(' · ') + ' — ' + vg.length + ' वर्ग';
       }
-      if (el.scopeCount) el.scopeCount.textContent = entries.length + ' प्रविष्टियाँ · 11,950 से अधिक शब्द';
+      if (el.scopeCount) {
+        var total = (data.vargas || []).reduce(function (a, v) { return a + (v.c || 0); }, 0);
+        if (!total) total = entries.length;
+        el.scopeCount.textContent = total + ' प्रविष्टियाँ · 11,950 से अधिक शब्द';
+      }
     }
 
     buildAlphabet();
