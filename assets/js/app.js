@@ -43,6 +43,7 @@
   var kandaFiles = {};         // kanda number -> true (available on server)
   var kandaUrl = 'data/index/k%s.json';
   var letterIndex = {};
+  var alphabetBound = false;   // click handler attached once
   var wordIndex = {};          // headword (Devanagari) -> [entry ids]
   var byId = {};               // entry id -> entry
   var modalStack = [];         // words visited in the detail card
@@ -137,6 +138,8 @@
     }).join('');
     el.alphabet.innerHTML = html;
     syncLetters();
+    if (alphabetBound) return;
+    alphabetBound = true;
     el.alphabet.addEventListener('click', function (ev) {
       var b = ev.target.closest('button[data-letter]');
       if (!b || b.disabled) return;
@@ -712,6 +715,15 @@
 
     buildAlphabet();
     buildFilters();
+    render();
+
+    // first paint shows Kanda 1 at once; the other kandas arrive in the background
+    setTimeout(function () {
+      ensureAllKandas().then(function () {
+        buildAlphabet();
+        render();
+      });
+    }, 300);
 
     el.form.addEventListener('submit', function (ev) { ev.preventDefault(); });
     var t;
