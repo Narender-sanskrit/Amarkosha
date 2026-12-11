@@ -21,7 +21,13 @@
     status: document.getElementById('status'),
     results: document.getElementById('results'),
     scopeNote: document.getElementById('scope-note'),
-    scopeCount: document.getElementById('scope-count')
+    scopeCount: document.getElementById('scope-count'),
+    modal: document.getElementById('word-modal'),
+    modalWord: document.getElementById('word-modal-word'),
+    modalIast: document.getElementById('word-modal-iast'),
+    modalBody: document.getElementById('word-modal-body'),
+    modalBack: document.getElementById('word-modal-back'),
+    modalClose: document.getElementById('word-modal-close')
   };
 
   var data = null;
@@ -30,7 +36,17 @@
   var shlokaCache = {};        // varga -> { block id: [lines] }
   var shlokaPending = {};
   var state = { letter: null, q: '', kanda: 'all', varga: 'all' };
+
+  // kanda-wise lazy loading: only the first kanda is fetched at start
+  var loadedK = {};            // kanda number -> true
+  var loadingK = {};           // kanda number -> promise
+  var kandaFiles = {};         // kanda number -> true (available on server)
+  var kandaUrl = 'data/index/k%s.json';
   var letterIndex = {};
+  var wordIndex = {};          // headword (Devanagari) -> [entry ids]
+  var byId = {};               // entry id -> entry
+  var modalStack = [];         // words visited in the detail card
+  var modalWord = null;        // word currently shown in the detail card
 
   function esc(s) {
     return String(s == null ? '' : s)
@@ -51,6 +67,26 @@
 
   function norm(s) {
     return fold(s);
+  }
+
+  // Consonant skeleton — a last-resort match so "tulsi" finds "tulasī",
+  // "kela" finds nothing but "nimbu" still reaches "nimbū".
+  function skeleton(s) {
+    return fold(s).replace(/[aeiou]/g, '');
+  }
+
+  function skeletonHit(e, sq) {
+    if (sq.length < 2) return false;
+    var words = [];
+    for (var i = 0; i < e.h.length; i++) { words.push(e.h[i].w, e.h[i].i); }
+    words.push(e.hi, e.en);
+    for (var j = 0; j < words.length; j++) {
+      var parts = String(words[j] || '').split(/[^\p{L}]+/u);
+      for (var k = 0; k < parts.length; k++) {
+        if (parts[k] && skeleton(parts[k]) === sq) return true;
+      }
+    }
+    return false;
   }
 
   function highlight(text, q) {
@@ -132,8 +168,12 @@
       }).join('');
     el.kanda.addEventListener('change', function () {
       state.kanda = el.kanda.value;
-      buildVargaOptions();
-      render();
+      if (state.kanda !== 'all') {
+        loadKanda(state.kanda).then(function () { buildVargaOptions(); render(); });
+      } else {
+        buildVargaOptions();
+        render();
+      }
     });
     el.varga.addEventListener('change', function () {
       state.varga = el.varga.value;
@@ -162,12 +202,38 @@
     el.varga.value = state.varga;
   }
 
+  // Meaning fields are matched word by word, so "lion" does not match "pavilion".
+  function wordHit(text, q) {
+    var parts = String(text == null ? '' : text).toLowerCase().split(/[^a-z\u0900-\u097F]+/);
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i] && parts[i].indexOf(q) === 0) return true;
+    }
+    return false;
+  }
+
+  // Score a meaning field: an exact word beats a mere prefix, and a short gloss
+  // ("A wife") beats a long one ("Sacī, wife of Indra"), so the defining entry wins.
+  function meaningScore(text, q) {
+    var words = String(text == null ? '' : text).toLowerCase()
+      .split(/[^a-z\u0900-\u097F]+/).filter(Boolean);
+    var exact = false, prefix = false;
+    for (var i = 0; i < words.length; i++) {
+      if (words[i] === q) { exact = true; break; }
+      if (words[i].indexOf(q) === 0) prefix = true;
+    }
+    if (!exact && !prefix) return 0;
+    var bonus = Math.max(0, 4 - Math.floor(words.length / 3));
+    return (exact ? 12 : 8) + bonus;
+  }
+
   function matches(e, q) {
     if (!q) return true;
-    var hay = [e.hi, e.en].join(' ');
+    var hay = '';
     for (var i = 0; i < e.h.length; i++) hay += ' ' + e.h[i].w + ' ' + e.h[i].i;
     hay += ' ' + e.vn + ' ' + e.ve + ' ' + e.ver;
-    return norm(hay).indexOf(q) !== -1;
+    if (norm(hay).indexOf(q) !== -1) return true;
+    if (wordHit(e.hi, q) || wordHit(e.en, q)) return true;
+    return skeletonHit(e, skeleton(q));
   }
 
   function relevance(e, q) {
@@ -184,9 +250,23 @@
       else if (i.indexOf(q) === 0) best = Math.max(best, 40 + boost);
       else if (i.indexOf(q) !== -1) best = Math.max(best, 30 + boost);
     });
-    if (best < 20 && norm(e.hi).indexOf(q) !== -1) best = 20;
-    if (best < 10 && norm(e.en).indexOf(q) !== -1) best = 10;
+    best = Math.max(best, meaningScore(e.hi, q), meaningScore(e.en, q));
+    if (best === 0 && skeletonHit(e, skeleton(q))) best = 5;
     return best;
+  }
+
+  // The headword inside an entry that the query actually hit, so the card can be
+  // titled with the word the user searched for instead of the entry's first word.
+  function matchedWord(e, q) {
+    if (!q) return null;
+    var prefix = null, sub = null;
+    for (var i = 0; i < e.h.length; i++) {
+      var w = norm(e.h[i].w), it = norm(e.h[i].i);
+      if (w === q || it === q) return e.h[i].w;
+      if (!prefix && (w.indexOf(q) === 0 || it.indexOf(q) === 0)) prefix = e.h[i].w;
+      if (!sub && (w.indexOf(q) !== -1 || it.indexOf(q) !== -1)) sub = e.h[i].w;
+    }
+    return prefix || sub;
   }
 
   function filtered() {
@@ -228,15 +308,44 @@
         .then(function (j) { shlokaCache[v] = j; })
         .catch(function () { shlokaCache[v] = {}; })
         .then(function () { delete shlokaPending[v]; });
-    })).then(function () { render(); });
+    })).then(function () { render(); if (modalWord) renderModal(); });
   }
 
-  function renderCard(e, q) {
+  var VY_KIND = { paramparik: 'परम्परागत निरुक्ति', vigraha: 'सामान्य विग्रह' };
+
+  // Only the derivation of the word actually being displayed.
+  function vyForWord(e, word) {
+    if (!e.vy || !e.vy.length || !word) return [];
+    return e.vy.filter(function (v) { return v.w === word; });
+  }
+
+  function vyItems(e, word) {
+    var list = vyForWord(e, word);
+    if (!list.length) return '';
+    return list.map(function (v) {
+      return '<li><b>' + esc(v.w) + '</b> — ' + esc(v.t) +
+        ' <span class="vy-kind">' + (VY_KIND[v.k] || esc(v.k)) + '</span></li>';
+    }).join('');
+  }
+
+  function vyBlock(e, word) {
+    if (!vyForWord(e, word).length) return '';
+    return '<div class="vy"><span class="vy-label">व्युत्पत्ति</span>' +
+      '<ul class="vy-list">' + vyItems(e, word) + '</ul></div>';
+  }
+
+  function renderCard(e, q, activeWord) {
     var primary = e.h[0];
+    if (activeWord) {
+      for (var k = 0; k < e.h.length; k++) {
+        if (e.h[k].w === activeWord) { primary = e.h[k]; break; }
+      }
+    }
     var syns = e.h.map(function (h, i) {
+      var isCurrent = activeWord ? (h.w === activeWord) : (i === 0);
       return '<button type="button" class="chip" data-word="' + esc(h.w) + '"' +
-        (i === 0 ? ' data-current="1"' : '') +
-        ' title="' + esc(h.w) + ' — इस शब्द की प्रविष्टियाँ देखें">' +
+        (isCurrent ? ' data-current="1"' : '') +
+        ' title="' + esc(h.w) + ' — अर्थ, पर्यायवाची और श्लोक देखें">' +
         esc(h.w) + '<span class="g">' + esc(h.g) + '</span></button>';
     }).join('');
 
@@ -268,12 +377,173 @@
       '<dl class="meanings">' +
         '<div class="meaning"><dt>हिन्दी</dt>' + hi + '</div>' +
         '<div class="meaning"><dt>English</dt>' + en + '</div>' +
-      '</dl>' +
+      '</dl>' + vyBlock(e, primary.w) +
+      (e.v === 'nAnArTavargaH'
+        ? '<div class="multi-hint"><span class="pill pill-multi">अनेकार्थ</span>' +
+          '<button type="button" class="btn btn-multi" data-word="' + esc(primary.w) + '">सभी अर्थ देखें</button></div>'
+        : '') +
       '<div class="syns"><span class="syns-label">पर्यायवाची</span>' + syns + '</div>' +
       shloka +
       '<p class="shloka-ref">' + esc(e.vn) + '<span class="sep">·</span>काण्ड ' + esc(e.k) +
         (e.ver ? '<span class="sep">·</span>श्लोक ' + esc(e.ver) : '') + '</p>' +
       '</article>';
+  }
+
+  function entriesForWord(w) {
+    var ids = wordIndex[w] || [];
+    var out = [];
+    for (var i = 0; i < ids.length; i++) { if (byId[ids[i]]) out.push(byId[ids[i]]); }
+    return out;
+  }
+
+  function iastForWord(w, list) {
+    for (var i = 0; i < list.length; i++) {
+      for (var j = 0; j < list[i].h.length; j++) {
+        if (list[i].h[j].w === w) return list[i].h[j].i;
+      }
+    }
+    return '';
+  }
+
+  // Detail card for one headword — meaning, synonyms, verse and reference.
+  function renderModalCard(e, activeWord) {
+    var word = activeWord || (e.h[0] && e.h[0].w) || '';
+    var head = null;
+    for (var i = 0; i < e.h.length; i++) { if (e.h[i].w === word) { head = e.h[i]; break; } }
+    if (!head) head = e.h[0] || { w: word, i: '', g: '' };
+
+    var gLabel = e.gl || head.gl || '';
+    var pills = '';
+    if (gLabel && e.g !== 'ind') pills += '<span class="pill">' + esc(gLabel) + '</span>';
+    pills += '<span class="pill pill-pos">' + (e.g === 'ind' ? 'अव्यय' : 'संज्ञा') + '</span>';
+    pills += '<span class="pill">काण्ड ' + esc(e.k) + '</span>';
+
+    var hi = e.hi ? highlight(e.hi, '') : '<span class="none">हिन्दी अर्थ अभी सम्मिलित नहीं है।</span>';
+    var en = e.en ? highlight(e.en, '') : '<span class="none" lang="en">English gloss not yet added.</span>';
+
+    var syns = e.h.map(function (h) {
+      return '<button type="button" class="chip" data-word="' + esc(h.w) + '"' +
+        (h.w === word ? ' data-current="1"' : '') + '>' + esc(h.w) +
+        '<span class="g">' + esc(h.g) + '</span></button>';
+    }).join('');
+
+    var lines = shlokaFor(e);
+    var verse = lines && lines.length
+      ? '<div class="mverse">' + lines.map(function (l) { return '<p>' + esc(l) + '</p>'; }).join('') + '</div>'
+      : '<div class="mverse mverse--empty">इस प्रविष्टि का मूल श्लोक अभी सम्मिलित नहीं है।</div>';
+
+    var vargaName = e.vn || '';
+    return '<article class="mcard" lang="sa">' +
+      '<h3 class="mcard__word">' + esc(word) + '</h3>' +
+      '<p class="mcard__iast" lang="en">' + esc(head.i) + '</p>' +
+      '<div class="mcard__pills">' + pills + '</div>' +
+      '<section class="mcard__sec"><h4>अर्थ <span>meanings</span></h4>' +
+        '<dl class="mcard__mean"><div><dt>हिन्दी</dt><dd>' + hi + '</dd></div>' +
+        '<div><dt>English</dt><dd lang="en">' + en + '</dd></div></dl></section>' +
+      '<section class="mcard__sec"><h4>व्युत्पत्ति <span>derivation</span></h4>' +
+        (vyForWord(e, word).length
+          ? '<ul class="vy-list">' + vyItems(e, word) + '</ul>' +
+            '<p class="vy-note">परम्परागत निरुक्ति = शास्त्रीय परम्परा में प्रचलित; सामान्य विग्रह = समास-विग्रह (सम्पादकीय), किसी टीका से शब्दशः उद्धृत नहीं।</p>'
+          : '<p class="mverse mverse--empty">इस शब्द की व्युत्पत्ति अभी सम्मिलित नहीं है।</p>') +
+      '</section>' +
+      '<section class="mcard__sec"><h4>पर्याय <span>synonyms (click to open)</span></h4>' +
+        '<div class="syns">' + syns + '</div></section>' +
+      '<section class="mcard__sec"><h4>श्लोक <span>verse</span></h4>' + verse + '</section>' +
+      '<section class="mcard__sec"><h4>सन्दर्भ <span>reference</span></h4>' +
+        '<div class="mref">' +
+          '<div><span>वर्ग</span><b>' + esc(vargaName) + '</b></div>' +
+          '<div><span>काण्ड</span><b>' + esc(e.k) + '</b></div>' +
+          '<div><span>श्लोक</span><b>' + (e.ver ? esc(e.ver) : '—') + '</b></div>' +
+        '</div></section>' +
+      '</article>';
+  }
+
+  // One word, many meanings (Nanartha-varga): a single card listing every sense.
+  function renderSenseGroup(word, list) {
+    var head = list[0].h[0] || { w: word, i: '' };
+    var senses = list.map(function (e, idx) {
+      var lines = shlokaFor(e);
+      var verse = lines && lines.length
+        ? '<div class="sense__verse">' + lines.map(function (l) { return esc(l); }).join(' ') + '</div>'
+        : '';
+      return '<li class="sense">' +
+        '<span class="sense__no">' + (idx + 1) + '</span>' +
+        '<div class="sense__body">' +
+          '<p class="sense__gloss">' + (e.hi ? esc(e.hi) : '<span class="none">अर्थ अभी सम्मिलित नहीं है — नीचे श्लोक देखें</span>') + '</p>' +
+          (e.en ? '<p class="sense__gloss sense__gloss--en" lang="en">' + esc(e.en) + '</p>' : '') +
+          verse +
+          '<p class="sense__ref">' + esc(e.vn) + ' · श्लोक ' + (e.ver || '—') + '</p>' +
+        '</div></li>';
+    }).join('');
+
+    return '<article class="mcard mcard--multi" lang="sa">' +
+      '<h3 class="mcard__word">' + esc(word) + '</h3>' +
+      '<p class="mcard__iast" lang="en">' + esc(head.i) + '</p>' +
+      '<div class="mcard__pills"><span class="pill">अनेकार्थ</span>' +
+        '<span class="pill pill-pos">' + list.length + ' अर्थ</span>' +
+        '<span class="pill">काण्ड ' + esc(list[0].k) + '</span></div>' +
+      '<section class="mcard__sec"><h4>अर्थ <span>meanings</span></h4>' +
+        '<ol class="senses">' + senses + '</ol></section>' +
+      '<section class="mcard__sec"><h4>पर्याय <span>synonyms (click to open)</span></h4>' +
+        '<div class="syns">' + list[0].h.map(function (h) {
+          return '<button type="button" class="chip" data-word="' + esc(h.w) + '"' +
+            (h.w === word ? ' data-current="1"' : '') + '>' + esc(h.w) +
+            '<span class="g">' + esc(h.g) + '</span></button>';
+        }).join('') + '</div></section>' +
+      '</article>';
+  }
+
+  function renderModal() {
+    if (!el.modal || !modalWord) return;
+    var list = entriesForWord(modalWord);
+    el.modalWord.textContent = modalWord;
+    el.modalIast.textContent = iastForWord(modalWord, list);
+    el.modalBack.hidden = modalStack.length === 0;
+
+    if (!list.length) {
+      el.modalBody.innerHTML = '<p class="none">इस शब्द की कोई प्रविष्टि नहीं मिली।</p>';
+      return;
+    }
+    var groups = {}, order = [];
+    list.forEach(function (e) {
+      var w = (e.h[0] && e.h[0].w) || '';
+      if (!groups[w]) { groups[w] = []; order.push(w); }
+      groups[w].push(e);
+    });
+    el.modalBody.innerHTML = order.map(function (w) {
+      var g = groups[w];
+      var allNanartha = g.every(function (e) { return e.v === 'nAnArTavargaH'; });
+      if (g.length > 1 && allNanartha) return renderSenseGroup(w, g);
+      return g.map(function (e) { return renderModalCard(e, w); }).join('');
+    }).join('');
+    loadShlokas(list);
+  }
+
+  function openWord(w) {
+    if (!w || !el.modal) return;
+    if (modalWord && modalWord !== w) modalStack.push(modalWord);
+    else if (!modalWord) modalStack = [];
+    modalWord = w;
+    el.modal.hidden = false;
+    document.body.classList.add('modal-open');
+    renderModal();
+    el.modal.querySelector('.word-modal__panel').scrollTop = 0;
+    el.modalClose.focus();
+  }
+
+  function closeModal() {
+    if (!el.modal) return;
+    el.modal.hidden = true;
+    modalWord = null;
+    modalStack = [];
+    document.body.classList.remove('modal-open');
+  }
+
+  function modalBack() {
+    if (!modalStack.length) { closeModal(); return; }
+    modalWord = modalStack.pop();
+    renderModal();
+    el.modal.querySelector('.word-modal__panel').scrollTop = 0;
   }
 
   function render() {
@@ -291,7 +561,7 @@
       el.results.innerHTML = '';
       var msg = state.q
         ? '“' + esc(state.q) + '” के लिए कोई प्रविष्टि नहीं मिली। वर्तनी जाँचें, वर्ण फ़िल्टर हटाएँ, या केवल आरम्भिक अक्षर खोजें।'
-        : 'इस चयन में कोई प्रविष्टि उपलब्ध नहीं है। यह प्रारूप अभी केवल प्रथम काण्ड के स्वर्गवर्ग को समेटे है।';
+        : 'इस चयन में कोई प्रविष्टि उपलब्ध नहीं है। वर्ण या वर्ग फ़िल्टर हटाकर देखें।';
       showStatus('<span class="status-title">कोई शब्द नहीं मिला</span>' + msg +
         '<br><button type="button" class="btn" id="empty-reset">सभी शब्द दिखाएँ</button>');
       var b = document.getElementById('empty-reset');
@@ -300,7 +570,9 @@
     }
 
     hideStatus();
-    el.results.innerHTML = list.map(function (e) { return renderCard(e, q); }).join('');
+    el.results.innerHTML = list.map(function (e) {
+      return renderCard(e, q, q ? matchedWord(e, q) : null);
+    }).join('');
     loadShlokas(list);
   }
 
@@ -321,6 +593,46 @@
     if (r) r.addEventListener('click', function () { location.reload(); });
   }
 
+  function addEntries(list) {
+    if (!list || !list.length) return;
+    list.forEach(function (e) {
+      if (byId[e.id]) return;
+      byId[e.id] = e;
+      entries.push(e);
+      (e.h || []).forEach(function (h) {
+        if (!h || !h.w) return;
+        if (!wordIndex[h.w]) wordIndex[h.w] = [];
+        if (wordIndex[h.w].indexOf(e.id) === -1) wordIndex[h.w].push(e.id);
+      });
+    });
+    entries.sort(function (a, b) { return a.id - b.id; });
+  }
+
+  function loadKanda(k) {
+    k = String(k);
+    if (loadedK[k] || !kandaFiles[k]) return Promise.resolve();
+    if (loadingK[k]) return loadingK[k];
+    loadingK[k] = fetch(kandaUrl.replace('%s', k))
+      .then(function (r) { if (!r.ok) throw new Error('kanda ' + k + ' ' + r.status); return r.json(); })
+      .then(function (json) {
+        addEntries(json.entries || []);
+        loadedK[k] = true;
+        if (data) data.entries = entries;
+        return true;
+      })
+      .catch(function () { return false; });
+    return loadingK[k];
+  }
+
+  function ensureAllKandas() {
+    var ps = [];
+    Object.keys(kandaFiles).forEach(function (k) {
+      if (!loadedK[k]) ps.push(loadKanda(k));
+    });
+    if (!ps.length) return Promise.resolve();
+    return Promise.all(ps);
+  }
+
   function init() {
     showStatus('<span class="status-title">लोड हो रहा है…</span>शब्दकोश की प्रविष्टियाँ लाई जा रही हैं।');
 
@@ -330,15 +642,20 @@
       return;
     }
 
-    Promise.all([
-      fetch('data/manifest.json').then(function (r) { if (!r.ok) throw new Error('manifest ' + r.status); return r.json(); }),
-      fetch('data/index.json').then(function (r) { if (!r.ok) throw new Error('index ' + r.status); return r.json(); })
-    ]).then(function (res) {
-      var manifest = res[0], index = res[1];
-      if (!index.entries || !index.entries.length) throw new Error('index empty');
-      boot({ meta: manifest.meta, kandas: manifest.kandas, vargas: manifest.vargas, entries: index.entries });
-    }).catch(function (err) {
-      dataError('फ़ाइलें <code>data/manifest.json</code> और <code>data/index.json</code> नहीं पढ़ी जा सकीं (' +
+    fetch('data/manifest.json')
+      .then(function (r) { if (!r.ok) throw new Error('manifest ' + r.status); return r.json(); })
+      .then(function (manifest) {
+        (manifest.kandas || []).forEach(function (k) { kandaFiles[String(k.k)] = true; });
+        var first = String(manifest.loaded_first || 1);
+        return fetch(kandaUrl.replace('%s', first))
+          .then(function (r) { if (!r.ok) throw new Error('kanda ' + first + ' ' + r.status); return r.json(); })
+          .then(function (json) {
+            if (!json.entries || !json.entries.length) throw new Error('index empty');
+            loadedK[first] = true;
+            boot({ meta: manifest.meta, kandas: manifest.kandas, vargas: manifest.vargas, entries: json.entries });
+          });
+      }).catch(function (err) {
+      dataError('फ़ाइलें <code>data/manifest.json</code> और <code>data/index/k*.json</code> नहीं पढ़ी जा सकीं (' +
         esc(err.message) + '). यदि आप यह पृष्ठ सीधे फ़ाइल के रूप में खोल रहे हैं तो ब्राउज़र सुरक्षा के कारण डेटा नहीं आएगा — ' +
         'साइट को किसी वेब सर्वर या Cloudflare Pages से खोलें, या एकल-फ़ाइल संस्करण <code>amarakosha-preview.html</code> इस्तेमाल करें।');
     });
@@ -347,6 +664,17 @@
   function boot(source) {
     data = source;
     entries = data.entries.slice().sort(function (a, b) { return a.id - b.id; });
+
+    wordIndex = {};
+    byId = {};
+    entries.forEach(function (e) {
+      byId[e.id] = e;
+      (e.h || []).forEach(function (h) {
+        if (!h || !h.w) return;
+        if (!wordIndex[h.w]) wordIndex[h.w] = [];
+        if (wordIndex[h.w].indexOf(e.id) === -1) wordIndex[h.w].push(e.id);
+      });
+    });
 
     if (data.meta) {
       if (data.meta.version) {
@@ -361,7 +689,7 @@
           .map(function (k) { return k.n; });
         el.scopeNote.textContent = knames.join(' · ') + ' — ' + vg.length + ' वर्ग';
       }
-      if (el.scopeCount) el.scopeCount.textContent = entries.length + ' प्रविष्टियाँ (प्रारूप)';
+      if (el.scopeCount) el.scopeCount.textContent = entries.length + ' प्रविष्टियाँ · 11,950 से अधिक शब्द';
     }
 
     buildAlphabet();
@@ -372,7 +700,10 @@
     el.q.addEventListener('input', function () {
       state.q = el.q.value;
       clearTimeout(t);
-      t = setTimeout(render, 120);
+      t = setTimeout(function () {
+        render();
+        ensureAllKandas().then(function () { render(); });
+      }, 120);
     });
     el.clear.addEventListener('click', function () {
       el.q.value = '';
@@ -383,19 +714,29 @@
     el.reset.addEventListener('click', resetAll);
 
     el.results.addEventListener('click', function (ev) {
+      var multi = ev.target.closest('.btn-multi[data-word]');
+      if (multi) { openWord(multi.getAttribute('data-word')); return; }
       var chip = ev.target.closest('.chip[data-word]');
       if (!chip) return;
-      var w = chip.getAttribute('data-word');
-      el.q.value = w;
-      state.q = w;
-      state.letter = null;
-      syncLetters();
-      render();
-      window.scrollTo({ top: el.results.offsetTop - 90, behavior: 'smooth' });
+      openWord(chip.getAttribute('data-word'));
     });
+
+    if (el.modal) {
+      el.modalBody.addEventListener('click', function (ev) {
+        var chip = ev.target.closest('.chip[data-word]');
+        if (!chip) return;
+        openWord(chip.getAttribute('data-word'));
+      });
+      el.modalClose.addEventListener('click', closeModal);
+      el.modalBack.addEventListener('click', modalBack);
+      el.modal.addEventListener('click', function (ev) {
+        if (ev.target.getAttribute && ev.target.getAttribute('data-close')) closeModal();
+      });
+    }
 
     document.addEventListener('keydown', function (ev) {
       var tag = (ev.target.tagName || '').toLowerCase();
+      if (ev.key === 'Escape' && modalWord) { closeModal(); return; }
       if (ev.key === '/' && tag !== 'input' && tag !== 'select' && tag !== 'textarea') {
         ev.preventDefault();
         el.q.focus();

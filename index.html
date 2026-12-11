@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Devanagari:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/css/style.css?v=2.0.0">
+<link rel="stylesheet" href="assets/css/style.css?v=7.1.0">
 </head>
 <body>
 <a class="skip-link" href="#results">मुख्य सामग्री पर जाएँ</a>
@@ -24,7 +24,6 @@
       </div>
     </div>
     <div class="header-actions">
-      <span class="badge badge-proto" title="यह एक कार्यशील प्रारूप है">प्रारूप · Prototype</span>
       <a class="btn btn-ghost" href="#sources">स्रोत</a>
     </div>
   </div>
@@ -86,7 +85,7 @@
     </div>
     <div>
       <h3>इस संस्करण की सीमा</h3>
-      <p>यह <strong>प्रारूप 1.5</strong> <strong>प्रथम काण्ड के सभी दस वर्ग</strong> — कुल <strong>852 प्रविष्टियाँ</strong> — समेटे है। द्वितीय और तृतीय काण्ड (लगभग 4,738 प्रविष्टियाँ) अभी सम्मिलित नहीं हैं।</p>
+      <p>यह <strong>सम्पूर्ण अमरकोश</strong> — तीनों काण्ड, <strong>24 वर्ग</strong>, कुल <strong>5,590 प्रविष्टियाँ</strong> (अर्थ-समूह) — समेटे है। इनमें <strong>पर्यायवाची शब्दों सहित लगभग 11,950 शब्द</strong> (10,000 से अधिक) हैं; अलग-अलग शब्द <strong>9,081</strong> हैं, क्योंकि एक शब्द कई वर्गों में आता है। सभी प्रविष्टियों पर हिन्दी और अंग्रेज़ी अर्थ लिखे गए हैं; <strong>1,200 प्रविष्टियों</strong> पर व्युत्पत्ति भी है। जिन शब्दों की व्युत्पत्ति उपलब्ध नहीं, वहाँ क्षेत्र रिक्त रहता है — कोई कल्पित व्युत्पत्ति नहीं जोड़ी गई।</p>
       <p class="muted">पूर्ण अमरकोश होने का दावा नहीं किया जाता।</p>
     </div>
   </div>
@@ -99,7 +98,22 @@
   </div>
 </footer>
 
+<div class="word-modal" id="word-modal" hidden role="dialog" aria-modal="true" aria-labelledby="word-modal-word">
+  <div class="word-modal__backdrop" data-close="1"></div>
+  <div class="word-modal__panel">
+    <div class="word-modal__bar">
+      <h2 class="word-modal__word" id="word-modal-word"></h2>
+      <span class="word-modal__iast" id="word-modal-iast" lang="en"></span>
+      <span class="word-modal__btns">
+        <button type="button" class="word-modal__btn" id="word-modal-back" hidden>&larr; पीछे</button>
+        <button type="button" class="word-modal__btn" id="word-modal-close">बंद करें &times;</button>
+      </span>
+    </div>
+    <div class="word-modal__body" id="word-modal-body"></div>
+  </div>
+</div>
+
 <!--DATA-->
-<script src="assets/js/app.js?v=2.0.0"></script>
+<script src="assets/js/app.js?v=7.1.0"></script>
 </body>
 </html>
