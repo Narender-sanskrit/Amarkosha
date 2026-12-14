@@ -35,7 +35,8 @@
   var INLINE = false;          // true when data is embedded in the page (single-file build)
   var shlokaCache = {};        // varga -> { block id: [lines] }
   var shlokaPending = {};
-  var state = { letter: null, q: '', kanda: 'all', varga: 'all' };
+  var state = { letter: null, q: '', kanda: 'all', varga: 'all', limit: 40 };
+  var PAGE = 40;   // cards rendered at a time (keeps the page responsive)
 
   // kanda-wise lazy loading: only the first kanda is fetched at start
   var loadedK = {};            // kanda number -> true
@@ -174,6 +175,7 @@
       }).join('');
     el.kanda.addEventListener('change', function () {
       state.kanda = el.kanda.value;
+      state.limit = PAGE;
       if (state.kanda !== 'all') {
         loadKanda(state.kanda).then(function () { buildVargaOptions(); render(); });
       } else {
@@ -183,6 +185,7 @@
     });
     el.varga.addEventListener('change', function () {
       state.varga = el.varga.value;
+      state.limit = PAGE;
       var pick = (data.vargas || []).filter(function (v) { return v.id === state.varga; })[0];
       if (pick && !loadedK[String(pick.k)]) {
         showStatus('<span class="status-title">वर्ग लोड हो रहा है…</span>' + esc(pick.n));
@@ -476,7 +479,11 @@
 
   // One word, many meanings (Nanartha-varga): a single card listing every sense.
   function renderSenseGroup(word, list) {
-    var head = list[0].h[0] || { w: word, i: '' };
+    var head = null;
+    for (var hi = 0; hi < (list[0].h || []).length; hi++) {
+      if (list[0].h[hi].w === word) { head = list[0].h[hi]; break; }
+    }
+    if (!head) head = list[0].h[0] || { w: word, i: '' };
     var senses = list.map(function (e, idx) {
       var lines = shlokaFor(e);
       var verse = lines && lines.length
@@ -501,7 +508,7 @@
       '<section class="mcard__sec"><h4>अर्थ <span>meanings</span></h4>' +
         '<ol class="senses">' + senses + '</ol></section>' +
       '<section class="mcard__sec"><h4>पर्याय <span>synonyms (click to open)</span></h4>' +
-        '<div class="syns">' + list[0].h.map(function (h) {
+        '<div class="syns">' + (list[0].h || []).map(function (h) {
           return '<button type="button" class="chip" data-word="' + esc(h.w) + '"' +
             (h.w === word ? ' data-current="1"' : '') + '>' + esc(h.w) +
             '<span class="g">' + esc(h.g) + '</span></button>';
@@ -522,9 +529,14 @@
     }
     var groups = {}, order = [];
     list.forEach(function (e) {
-      var w = (e.h[0] && e.h[0].w) || '';
+      // the word the reader clicked wins, even if the entry lists it later
+      var has = (e.h || []).some(function (h) { return h && h.w === modalWord; });
+      var w = has ? modalWord : ((e.h[0] && e.h[0].w) || '');
       if (!groups[w]) { groups[w] = []; order.push(w); }
       groups[w].push(e);
+    });
+    order.sort(function (a, b) {
+      return (a === modalWord ? 0 : 1) - (b === modalWord ? 0 : 1);
     });
     el.modalBody.innerHTML = order.map(function (w) {
       var g = groups[w];
@@ -586,10 +598,15 @@
     }
 
     hideStatus();
-    el.results.innerHTML = list.map(function (e) {
+    var shown = list.slice(0, state.limit);
+    var more = list.length - shown.length;
+    el.results.innerHTML = shown.map(function (e) {
       return renderCard(e, q, q ? matchedWord(e, q) : null);
-    }).join('');
-    loadShlokas(list);
+    }).join('') + (more > 0
+      ? '<div class="more-wrap"><button type="button" class="btn btn-more" id="more-btn">' +
+        'और दिखाएँ (' + more + ' शेष)</button></div>'
+      : '');
+    loadShlokas(shown);
   }
 
   function resetAll() {
@@ -662,15 +679,18 @@
     fetch('data/manifest.json')
       .then(function (r) { if (!r.ok) throw new Error('manifest ' + r.status); return r.json(); })
       .then(function (manifest) {
-        (manifest.kandas || []).forEach(function (k) { kandaFiles[String(k.k)] = true; });
-        var first = String(manifest.loaded_first || 1);
-        return fetch(kandaUrl.replace('%s', first))
-          .then(function (r) { if (!r.ok) throw new Error('kanda ' + first + ' ' + r.status); return r.json(); })
-          .then(function (json) {
-            if (!json.entries || !json.entries.length) throw new Error('index empty');
-            loadedK[first] = true;
-            boot({ meta: manifest.meta, kandas: manifest.kandas, vargas: manifest.vargas, entries: json.entries });
-          });
+        var ks = (manifest.kandas || []).map(function (k) { return String(k.k); });
+        if (!ks.length) ks = ['1'];
+        return Promise.all(ks.map(function (k) {
+          return fetch(kandaUrl.replace('%s', k))
+            .then(function (r) { if (!r.ok) throw new Error('kanda ' + k + ' ' + r.status); return r.json(); })
+            .then(function (json) { return json.entries || []; });
+        })).then(function (parts) {
+          var all = [];
+          parts.forEach(function (p) { all = all.concat(p); });
+          if (!all.length) throw new Error('index empty');
+          boot({ meta: manifest.meta, kandas: manifest.kandas, vargas: manifest.vargas, entries: all });
+        });
       }).catch(function (err) {
       dataError('फ़ाइलें <code>data/manifest.json</code> और <code>data/index/k*.json</code> नहीं पढ़ी जा सकीं (' +
         esc(err.message) + '). यदि आप यह पृष्ठ सीधे फ़ाइल के रूप में खोल रहे हैं तो ब्राउज़र सुरक्षा के कारण डेटा नहीं आएगा — ' +
@@ -717,18 +737,11 @@
     buildFilters();
     render();
 
-    // first paint shows Kanda 1 at once; the other kandas arrive in the background
-    setTimeout(function () {
-      ensureAllKandas().then(function () {
-        buildAlphabet();
-        render();
-      });
-    }, 300);
-
     el.form.addEventListener('submit', function (ev) { ev.preventDefault(); });
     var t;
     el.q.addEventListener('input', function () {
       state.q = el.q.value;
+      state.limit = PAGE;
       clearTimeout(t);
       t = setTimeout(function () {
         render();
@@ -744,6 +757,11 @@
     el.reset.addEventListener('click', resetAll);
 
     el.results.addEventListener('click', function (ev) {
+      if (ev.target.closest('#more-btn')) {
+        state.limit += PAGE;
+        render();
+        return;
+      }
       var multi = ev.target.closest('.btn-multi[data-word]');
       if (multi) { openWord(multi.getAttribute('data-word')); return; }
       var chip = ev.target.closest('.chip[data-word]');

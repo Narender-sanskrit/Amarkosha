@@ -706,3 +706,12 @@ mark, .hl {
 }
 .sense__ref { margin: .3rem 0 0; font-size: .72rem; color: #7b8a7e; }
 .mcard--multi .mcard__word { margin-bottom: .1rem; }
+
+/* ---- progressive card window ---- */
+.more-wrap { display: flex; justify-content: center; padding: 1.1rem 0 2rem; }
+.btn-more {
+  font-size: .95rem; padding: .6rem 1.4rem; border-radius: 12px;
+  background: linear-gradient(180deg, #eafaf1, #d8f4e5); border-color: #a8e3c4; color: #0a5138;
+  font-weight: 600;
+}
+.btn-more:hover { background: linear-gradient(180deg, #fff6e6, #ffe9c9); border-color: #f2b566; color: #7a3f04; }
